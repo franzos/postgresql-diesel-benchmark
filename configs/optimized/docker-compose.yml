@@ -1,0 +1,46 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: diesel_benchmark
+      POSTGRES_USER: benchmark_user
+      POSTGRES_PASSWORD: benchmark_pass
+    command: >
+      postgres
+      -c shared_buffers=512MB
+      -c work_mem=64MB
+      -c maintenance_work_mem=256MB
+      -c effective_cache_size=2GB
+      -c synchronous_commit=off
+      -c wal_buffers=16MB
+      -c checkpoint_completion_target=0.9
+      -c max_wal_size=8GB
+      -c min_wal_size=2GB
+      -c random_page_cost=1.1
+      -c effective_io_concurrency=200
+      -c log_min_duration_statement=1000
+      -c log_checkpoints=off
+      -c log_connections=off
+      -c log_disconnections=off
+      -c autovacuum_max_workers=3
+      -c autovacuum_naptime=30s
+      -c autovacuum_vacuum_threshold=500
+      -c autovacuum_analyze_threshold=250
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U benchmark_user -d diesel_benchmark"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  diesel-benchmark:
+    build: ../..
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://benchmark_user:benchmark_pass@postgres:5432/diesel_benchmark
+    volumes:
+      - ../..:/host
+    command: sh -c "diesel migration run && ./diesel-benchmark --config optimized"

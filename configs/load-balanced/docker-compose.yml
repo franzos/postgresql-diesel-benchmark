@@ -1,0 +1,103 @@
+version: '3.8'
+
+services:
+  haproxy:
+    image: haproxy:2.8
+    volumes:
+      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    depends_on:
+      - postgres-primary
+      - postgres-replica1
+      - postgres-replica2
+
+  postgres-primary:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: diesel_benchmark
+      POSTGRES_USER: benchmark_user
+      POSTGRES_PASSWORD: benchmark_pass
+    command: >
+      postgres
+      -c shared_buffers=256MB
+      -c work_mem=32MB
+      -c maintenance_work_mem=128MB
+      -c effective_cache_size=1GB
+      -c synchronous_commit=off
+      -c wal_buffers=16MB
+      -c checkpoint_completion_target=0.9
+      -c max_wal_size=2GB
+      -c min_wal_size=512MB
+    volumes:
+      - postgres_primary_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U benchmark_user -d diesel_benchmark"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  postgres-replica1:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: diesel_benchmark
+      POSTGRES_USER: benchmark_user
+      POSTGRES_PASSWORD: benchmark_pass
+    command: >
+      postgres
+      -c shared_buffers=256MB
+      -c work_mem=32MB
+      -c maintenance_work_mem=128MB
+      -c effective_cache_size=1GB
+    volumes:
+      - postgres_replica1_data:/var/lib/postgresql/data
+      - ../..:/host
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U benchmark_user -d diesel_benchmark"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  postgres-replica2:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: diesel_benchmark
+      POSTGRES_USER: benchmark_user
+      POSTGRES_PASSWORD: benchmark_pass
+    command: >
+      postgres
+      -c shared_buffers=256MB
+      -c work_mem=32MB
+      -c maintenance_work_mem=128MB
+      -c effective_cache_size=1GB
+    volumes:
+      - postgres_replica2_data:/var/lib/postgresql/data
+      - ../..:/host
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U benchmark_user -d diesel_benchmark"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  diesel-benchmark:
+    build: ../..
+    depends_on:
+      - haproxy
+    environment:
+      DATABASE_URL: postgres://benchmark_user:benchmark_pass@haproxy:5432/diesel_benchmark
+      PRIMARY_URL: postgres://benchmark_user:benchmark_pass@postgres-primary:5432/diesel_benchmark
+      REPLICA1_URL: postgres://benchmark_user:benchmark_pass@postgres-replica1:5432/diesel_benchmark
+      REPLICA2_URL: postgres://benchmark_user:benchmark_pass@postgres-replica2:5432/diesel_benchmark
+    volumes:
+      - ../..:/host
+    command: sh -c "
+      echo 'Initializing schemas on all instances...';
+      DATABASE_URL=$$PRIMARY_URL diesel migration run;
+      DATABASE_URL=$$REPLICA1_URL diesel migration run;
+      DATABASE_URL=$$REPLICA2_URL diesel migration run;
+      echo 'Running benchmark...';
+      ./diesel-benchmark --config load-balanced
+      "
+
+volumes:
+  postgres_primary_data:
+  postgres_replica1_data:
+  postgres_replica2_data:

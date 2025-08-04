@@ -1,0 +1,25 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: diesel_benchmark
+      POSTGRES_USER: benchmark_user
+      POSTGRES_PASSWORD: benchmark_pass
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U benchmark_user -d diesel_benchmark"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  diesel-benchmark:
+    build: ../..
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://benchmark_user:benchmark_pass@postgres:5432/diesel_benchmark
+    volumes:
+      - ../..:/host
+    command: sh -c "diesel migration run && ./diesel-benchmark --config baseline"

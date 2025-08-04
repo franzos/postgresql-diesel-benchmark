@@ -1,0 +1,6 @@
+[print_schema]
+file = "src/schema.rs"
+custom_type_derives = ["diesel::Queryable", "diesel::Selectable"]
+
+[migrations_directory]
+dir = "migrations"
